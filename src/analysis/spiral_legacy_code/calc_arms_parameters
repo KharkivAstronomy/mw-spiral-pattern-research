@@ -1,0 +1,23 @@
+#! /bin/bash
+
+INPUTFILE=$1
+RESFILE=$2
+minTheta=$3
+maxTheta=$4
+dTheta=$5
+#Ro=$6
+
+#1. По данным в файле Ln R и Тетта строи зависимость их параметров и находим параметры линейной регрессии Ln (R) = a*Tetta+b.
+#2. Далее нужно задать отдельно тетта с выбранным шагом для построения точек спирали, радиус считаем как R=exp^(a×Tetta+b), а и b подставляем из регрессии.
+#3. Переходим в прямоугольную галактоцентрическую систему
+#X=R×sin(Tetta) "угол тетта тут отдельно задан с шагом"
+#Y=R×cos(Tetta)
+#4. Строим по точкам кривую
+
+#Solution Ln(R) = a*Tetta^0+b*Tetta^1.
+awk '{print "\t1.0"$1"\t"$2}' $INPUTFILE | ./mnk_solver --fmt=1 --model liniar.model --bmin=0 --bmax=10 --bn=1 > sln_$INPUTFILE
+
+#70	0.000109132	     2.16152	  0.00133905	   -0.178353	  0.00586591
+
+cat sln_$INPUTFILE | awk 'END{ for (th='$minTheta'; th<='$maxTheta'; th+='$dTheta'){
+ R=exp($3+$5*th);x=R*sin(th);y=R*cos(th); print th"\t"R"\t"x"\t"y; } }' > $RESFILE

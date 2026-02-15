@@ -1,0 +1,7 @@
+#cut -f 1,2 Data.txt | ./mnk_solver --fmt=1 --model liniar.model --bmin=0 --bmax=100 --bn=1 > res.txt
+ogm_model[1,2] ogm1( x, y)
+{
+    .A[0,0] = 1.0;
+    .A[0,1] = x;
+    .Y[0] = y;
+}

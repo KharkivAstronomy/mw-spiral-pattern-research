@@ -1,0 +1,9 @@
+ #!/bin/bash
+ 
+INPUTFILE=$1
+NC=$2
+r=$3
+
+fc=$[$NC-1]
+
+sort +$fc -$NC -n $r $INPUTFILE

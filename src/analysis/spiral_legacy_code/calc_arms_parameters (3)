@@ -1,0 +1,69 @@
+#! /bin/bash
+
+INPUTFILE=$1  #file with kinematics parameters (model_Akhmetov_3d_kinematic)
+RESFILE=$2    #name of current spiral arm
+Rmax=$3       #limit by geleodistance
+Nmin=$4       #limit by count stars for centroid
+rM11=$5       #limit by relation M11 to eM11
+dth=$6        #limin by Theta galactocentric (deg)
+i=$7          #twist of the spiral arms (deg)
+R1=$8         #distance to spiral arms from GC on Sun line (kpc)
+dR=$9         #width of the spiral arms (kpc)
+sig=${10}     #value for sigma clipping
+minTheta=${11}    #min theta for model of the arm (rad)
+maxTheta=${12}    #max theta for model of the arm (rad)
+dTheta=${13}      #step theta for model of the arm (rad)
+
+#res_ind_R0.5_2order_gaiadr3_Mabs_4_R8.15.txt
+#cut -f 4,5,6,7,37-38, 43/3
+#R       Theta     X       Y   M11	eM11    Count
+#16.482	172.600	-8.194  2.612 -19.066	30.322  389
+
+#Example:
+#./calc_arms_parameters res_ind_R0.5_2order_gaiadr3_Mabs_4_R8.15.txt Local 5 20000 2 30 -13 8.5 0.5 1.5 -1.5 1.5 0.1
+
+cut -f 1-44 $INPUTFILE | awk '{if(FNR==1) print $0 }' > data.txt
+cut -f 1-44 $INPUTFILE | awk '{if(FNR>1 && sqrt($37*$37/$38/$38)<'$rM11' && ($43>('$Nmin'*3)) && sqrt($6*$6+$7*$7)<'$Rmax' && $5>180-'$dth' && $5<180+'$dth'){print $0} }' >> data.txt
+
+#i	j	k	R	Theta	X	Y	Z	Vr	Vth	Vx	Vy	Vz	V	var_Vx	var_Vy	var_Vz	var_V	Vx	eVx	Vy	eVy	Vz	eVz	w1	ew1	w2	ew2	w3	ew3	M23	eM23	M13	eM13	M12	eM12	M11	eM11	M22	eM22	M33	eM33	OM_count	OM_sig
+#69	87	0	11.238	186.014	-3.024	-1.177	0.105	6.917	-223.099	-30.230	221.093	3.452	225.907	30.154	20.915	14.897	18.501	7.929	0.138	-223.822	0.135	-3.468	0.135	2.072	0.429	-4.781	0.469	-12.009	0.452	-2.258	0.429	-5.955	0.469	10.727	0.452	-0.516	0.696	3.946	0.581	-1.534	0.630	61237	19.185
+awk '{if(FNR==1) { printf("Theta\tlog(R)\t");print $0 }}' data.txt > data_$RESFILE.txt
+awk '{ th=(180-$5)*3.14159/180;arm_max=sin('$i'*3.14159/180.0)/cos('$i'*3.14159/180.0)*th+log('$R1'+'$dR'); arm_min=sin('$i'*3.14159/180.0)/cos('$i'*3.14159/180.0)*th+log('$R1'-'$dR'); if(log($4)>arm_min && log($4)<arm_max) {printf("%.6f\t%.6f\t",th,log($4)); print $0;} }' data.txt >> data_$RESFILE.txt
+
+wc -l data_$RESFILE.txt
+
+awk '{if(FNR>1) printf("%.6f\t%.6f\n",$1,$2)}' data_$RESFILE.txt > temp.txt
+#echo "sig=$sig"
+./mnk_sigmacliping temp.txt 2 $sig 3 > mnk_$RESFILE.txt
+#rm temp.txt
+
+logR=$(cut -f 1 mnk_$RESFILE.txt)
+tani=$(cut -f 3 mnk_$RESFILE.txt)
+sig_calc=$(cut -f 5 mnk_$RESFILE.txt)
+
+echo "log(R)=$logR  tani=$tani   sig_calc=$sig_calc"
+
+awk '{if(FNR==1) { printf("Theta\tlog(R)\t");print $0 }}' data.txt > used_data_$RESFILE.txt
+awk '{ th=(180-$5)*3.14159/180;fun_arm_max='$logR'+'$tani'*th+'$sig'*'$sig_calc';fun_arm_min='$logR'+'$tani'*th-'$sig'*'$sig_calc'; if(log($4)>fun_arm_min && log($4)<fun_arm_max) {printf("%.6f\t%.6f\t",th,log($4)); print $0;} }' data.txt >> used_data_$RESFILE.txt
+
+N=$(wc -l used_data_$RESFILE.txt)
+echo "Used $N centroids"
+
+#ln R0           e                tan(i)          e             sig
+#2.164465	0.001492	-0.160971	0.006286	0.009262
+cat mnk_$RESFILE.txt | awk 'END { i=atan2($3,1.0)*180.0/3.14159;di=$4/(1+$3*$3)*180.0/3.14159;R=exp($1);dR=$2*exp($1); print R"\t"dR"\t"i"\t"di;} ' > parameters_$RESFILE.txt
+
+echo "$RESFILE arm has parameters (R0,e_R0,i,e_i):"
+cat parameters_$RESFILE.txt
+
+cat mnk_$RESFILE.txt | awk 'END{ for (th='$minTheta'; th<='$maxTheta'; th+='$dTheta'){ R=exp($1+$3*th);x=R*sin(th);y=R*cos(th); print th"\t"R"\t"x"\t"y; } }' > $RESFILE.txt
+
+#cat mnk_$RESFILE.txt | awk 'END{ for (x=-5; x<=5; x+=0.01){ y=0.466307658*x; print x"\t"y; } }' > bar.txt
+
+
+#1. По данным в файле Ln R и Тетта строи зависимость их параметров и находим параметры линейной регрессии Ln (R) = a*Tetta+b.
+#2. Далее нужно задать отдельно тетта с выбранным шагом для построения точек спирали, радиус считаем как R=exp^(a×Tetta+b), а и b подставляем из регрессии.
+#3. Переходим в прямоугольную галактоцентрическую систему
+#X=R×sin(Tetta) "угол тетта тут отдельно задан с шагом"
+#Y=R×cos(Tetta)
+#4. Строим по точкам кривую

@@ -1,0 +1,1 @@
+markitdown[all] # https://github.com/microsoft/markitdown

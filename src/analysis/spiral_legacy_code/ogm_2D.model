@@ -1,0 +1,53 @@
+#
+# Ogorodnikov-Milne model for proper motions
+#    with NO known distances
+#
+# x   : longitude in radians
+# y   : latitude in radians
+# mux : proper motion in longitude
+# muy : proper motion in latitude
+#
+# mux = a0*sin(x)/r - a1*cos(x)/r + a2*0 - a3*cos(x)*sin(y) - a4*sin(x)*sin(y) + a5*cos(y) + a6*cos(2*x)*cos(y) - a7*sin(x)*sin(y) + a8*cos(x)*sin(y) - a9*sin(2*x)*cos(y)/2 + a10*0;
+# muy = a0*cos(x)*sin(y)/r + a1*sin(x)*sin(y)/r -a2*cos(y)/r + a3*sin(x) - a4*cos(x) + a5*0 - a6*sin(2*x)*sin(2*y)/2 + a7*cos(x)*cos(2*y) + a8* sin(x)*cos(2*y) - a9*cos(x)*cos(x)*sin(2*y)/2 +a10*sin(2*y)/2;
+#
+#
+
+ogm_model[2,11] ogm1( x, y, mux, muy )
+{
+    sin_x  = sin(x);
+    sin_y  = sin(y);
+    cos_x  = cos(x);
+    cos_y  = cos(y);
+    sin_2x = sin(2*x);
+    cos_2x = cos(2*x);
+    sin_2y = sin(2*y);
+    cos_2y = cos(2*y);
+
+
+    .A[0,0] = sin_x;
+    .A[0,1] = -cos_x;
+    .A[0,2] = 0;
+    .A[0,3] = -cos_x*sin_y;
+    .A[0,4] = -sin_x*sin_y;
+    .A[0,5] = cos_y;
+    .A[0,6] = cos_2x*cos_y;
+    .A[0,7] = -sin_x*sin_y;
+    .A[0,8] = cos_x*sin_y;
+    .A[0,9] = -sin_2x*cos_y/2;
+    .A[0,10]= 0;
+
+    .A[1,0] = cos_x*sin_y;
+    .A[1,1] = sin_x*sin_y;
+    .A[1,2] = -cos_y;
+    .A[1,3] = sin_x;
+    .A[1,4] = -cos_x;
+    .A[1,5] = 0;
+    .A[1,6] = -sin_2x*sin_2y/2;
+    .A[1,7] = cos_x*cos_2y;
+    .A[1,8] = sin_x*cos_2y;
+    .A[1,9] = -cos_x*cos_x*sin_2y/2;
+    .A[1,10]= +0.5*sin_2y;
+
+    .Y[0] = mux;
+    .Y[1] = muy;
+}
