@@ -1,0 +1,3 @@
+[submodule "src/kinematics/GalaxyKinematic"]
+	path = src/kinematics/GalaxyKinematic
+	url = https://github.com/TRiOLD/GalaxyKinematic
