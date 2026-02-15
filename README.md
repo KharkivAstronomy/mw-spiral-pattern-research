@@ -1,0 +1,1 @@
+# mw-spiral-pattern-research
