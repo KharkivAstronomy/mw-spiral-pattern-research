@@ -1,7 +1,0 @@
-#!/bin/bash
- 
-INPUTFILE=$1
-
-sed "s/[[:space:]]\+/\t/g" $INPUTFILE | sed 's/\t/,/g'  
-
-
