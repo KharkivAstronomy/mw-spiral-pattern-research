@@ -1,1 +1,6 @@
 markitdown[all] # https://github.com/microsoft/markitdown
+
+# Gaia data ingestion
+astroquery>=0.4.6  # Gaia DR3 TAP+ queries
+python-dotenv>=1.0.0  # .env file support
+astropy>=5.0  # Astronomical data tables
