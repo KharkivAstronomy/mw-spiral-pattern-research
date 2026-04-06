@@ -1,4 +1,9 @@
-markitdown[all] # https://github.com/microsoft/markitdown
+markitdown[all]==0.1.4 # https://github.com/microsoft/markitdown
+pandas>=2.0.0
+matplotlib==3.10.8
+scipy==1.17.1
+scikit-learn==1.8.0
+numpy==2.4.2
 
 # Gaia data ingestion
 astroquery>=0.4.6  # Gaia DR3 TAP+ queries
