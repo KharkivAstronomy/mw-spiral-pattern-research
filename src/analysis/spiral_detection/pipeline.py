@@ -13,7 +13,15 @@ import pandas as pd
 # allow running as script from project root
 sys.path.insert(0, os.path.dirname(__file__))
 
-from config import R_RANGE, VR_RANGE, DM11_THRESHOLD, ARM_SEEDS
+from config import (
+    R_RANGE,
+    VR_RANGE,
+    DM11_THRESHOLD,
+    ARM_SEEDS,
+    MINIMAL_COUNT_TRACERS,
+    DISTANCE_TRACERS_MAX,
+    THETA_TRACERS_WIDTH,
+)
 from extrema import process_extrema
 from clustering import assign_arms, fit_clustered_arms
 from fitting import fit_all_arms
@@ -34,7 +42,9 @@ def load_data(csv_path: str) -> pd.DataFrame:
     Returns:
         Filtered DataFrame with columns [R, Theta, Vr, M11, eM11, ...].
     """
-    df = pd.read_csv(csv_path, usecols=["R", "Theta", "Vr", "M11", "eM11"])
+    df = pd.read_csv(
+        csv_path, usecols=["R", "Theta", "Vr", "M11", "eM11", "Count", "X", "Y"]
+    )
     r_min, r_max = R_RANGE
     vr_min, vr_max = VR_RANGE
     df = df[(df["R"] >= r_min) & (df["R"] <= r_max)]
@@ -78,16 +88,27 @@ def run(
     print("  Cluster OLS results:")
     print(cluster_params.to_string(index=False))
 
+    # update ARM_SEEDS with cluster results for full fitting
+    arm_seeds_updated = ARM_SEEDS.copy()
+    for _, row in cluster_params.iterrows():
+        arm_seeds_updated[row["RESFILE"]] = (row["R1"], row["i_deg"])
+
     print("Fitting arms with sigma-clipping OLS (full tracer set)...")
     # prepare phi and R from the kinematically-filtered full dataset
-    mask_kin = (df["eM11"] > 0) & (np.abs(df["M11"] / df["eM11"]) < DM11_THRESHOLD)
+    mask_kin = (
+        (df["eM11"] > 0)
+        & (np.abs(df["M11"] / df["eM11"]) < DM11_THRESHOLD)
+        # & (df["Count"] > MINIMAL_COUNT_TRACERS)
+        & (df["X"] ** 2 + df["Y"] ** 2 < DISTANCE_TRACERS_MAX**2)
+        & ((df["Theta"] - 180).abs() < THETA_TRACERS_WIDTH)
+    )
     df_tracers = df[mask_kin].copy()
     df_tracers["phi"] = np.deg2rad(180.0 - df_tracers["Theta"])
 
     phi = df_tracers["phi"].values
     r = df_tracers["R"].values
 
-    arm_results = fit_all_arms(phi, r, arm_seeds=ARM_SEEDS)
+    arm_results = fit_all_arms(phi, r, arm_seeds=arm_seeds_updated)
 
     results_df = pd.DataFrame(arm_results)
     print("\nFitted spiral parameters:")
