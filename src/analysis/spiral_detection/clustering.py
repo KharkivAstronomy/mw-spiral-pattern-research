@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 
-from config import ARM_SEEDS, ARM_PROXIMITY_KPC
+from config import ARM_INIT_SEEDS, ARM_PROXIMITY_KPC
 
 
 def distance_to_line(
@@ -34,7 +34,7 @@ def distance_to_line(
 
 def assign_arms(
     df: pd.DataFrame,
-    arm_seeds: dict = ARM_SEEDS,
+    arm_seeds: dict = ARM_INIT_SEEDS,
     proximity_kpc: float = ARM_PROXIMITY_KPC,
 ) -> pd.DataFrame:
     """Assign each point to its nearest reference arm within proximity_kpc.
@@ -85,16 +85,16 @@ def assign_arms(
     return df
 
 
-def fit_clustered_arms(df: pd.DataFrame) -> pd.DataFrame:
+def fit_clustered_arms(df: pd.DataFrame) -> dict[str, tuple[float, float]]:
     """OLS fit of ln(R) = k*phi + b per arm cluster.
 
     Args:
         df: DataFrame with columns [phi, ln_R, arm] (phi in radians).
 
     Returns:
-        DataFrame with columns [RESFILE, R1, i_deg] — one row per arm.
+        ``{arm: (a0_kpc, i_deg)}`` — same layout as ``ARM_INIT_SEEDS`` / ``ARM_SEEDS_REFERENCE``.
     """
-    results = []
+    out: dict[str, tuple[float, float]] = {}
 
     for arm_name in df["arm"].unique():
         if arm_name == "noise":
@@ -111,10 +111,9 @@ def fit_clustered_arms(df: pd.DataFrame) -> pd.DataFrame:
         k_fit = float(reg.coef_[0])
         b_fit = float(reg.intercept_)
 
-        results.append({
-            "RESFILE": arm_name,
-            "R1": float(np.exp(b_fit)),
-            "i_deg": float(np.degrees(np.arctan(k_fit))),
-        })
+        out[str(arm_name)] = (
+            float(np.exp(b_fit)),
+            float(np.degrees(np.arctan(k_fit))),
+        )
 
-    return pd.DataFrame(results)
+    return out

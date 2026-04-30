@@ -21,13 +21,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from config import ARM_SEEDS
+from config import ARM_INIT_SEEDS, ARM_SEEDS_REFERENCE
 
 # ─── Constants ────────────────────────────────────────────────────────────────
 
 R0_KPC = 8.15  # Solar galactocentric radius (kpc)
 
-# Map short ARM_SEEDS keys → full paper arm names (order matches ARM_SEEDS)
+# Map short ARM_INIT_SEEDS keys → full paper arm names (order matches ARM_INIT_SEEDS)
 _SHORT_TO_FULL = {
     "I": "Scutum-Centaurus",
     "II": "Sagittarius-Carina",
@@ -62,7 +62,7 @@ _FULL_COLORS = {full: ARM_COLORS[short] for short, full in _SHORT_TO_FULL.items(
 
 
 def _full_name(arm_key: str) -> str:
-    """Return full arm name for a short ARM_SEEDS key."""
+    """Return full arm name for a short ARM_INIT_SEEDS key."""
     return _SHORT_TO_FULL.get(arm_key, arm_key)
 
 
@@ -92,7 +92,7 @@ def plot_centroid_scatter(
     fig, ax = plt.subplots(figsize=(10, 6))
     ax.scatter(phi, ln_r, s=0.6, alpha=0.85, color="steelblue", rasterized=True)
 
-    for short_name, (a0_seed, i_seed) in ARM_SEEDS.items():
+    for short_name, (a0_seed, i_seed) in ARM_SEEDS_REFERENCE.items():
         tan_i = np.tan(np.radians(i_seed))
         ln_r_line = tan_i * phi_range + np.log(a0_seed)
         ax.plot(
@@ -100,14 +100,14 @@ def plot_centroid_scatter(
             ln_r_line,
             lw=1.8,
             color=ARM_COLORS[short_name],
-            label=f"{_full_name(short_name)}  a0={a0_seed} kpc",
+            label=f"{_full_name(short_name)}  a0={a0_seed:.2f} kpc pitch={i_seed:.2f}°",
         )
 
     ax.set_xlabel("φ (radians)")
     ax.set_ylabel("ln(R)")
     ax.set_title(
         f"Kinematic tracers in (φ, ln R) — {len(df_tracers):,} points\n"
-        "Seed arm lines: i = −13° (initial proximity prior)"
+        "Reference arm lines"
     )
     ax.legend(fontsize=8, loc="upper right")
     ax.grid(True, alpha=0.2)
@@ -163,7 +163,7 @@ def plot_clustering(
         rasterized=True,
         label="noise",
     )
-    for short_name in ARM_SEEDS:
+    for short_name in ARM_INIT_SEEDS:
         sub = df_physical_assigned[df_physical_assigned["arm"] == short_name]
         if len(sub) == 0:
             continue
@@ -178,7 +178,7 @@ def plot_clustering(
         )
 
     # Overlay seed lines
-    for short_name, (a0_seed, i_seed) in ARM_SEEDS.items():
+    for short_name, (a0_seed, i_seed) in ARM_INIT_SEEDS.items():
         tan_i = np.tan(np.radians(i_seed))
         ax1.plot(
             phi_range,
@@ -191,7 +191,7 @@ def plot_clustering(
 
     ax1.set_xlabel("φ (radians)")
     ax1.set_ylabel("ln(R)")
-    ax1.set_title("Extrema points — clustering by seed proximity")
+    ax1.set_title("Extrema points")
     ax1.legend(fontsize=7, loc="upper right")
     ax1.grid(True, alpha=0.2)
 
@@ -200,7 +200,7 @@ def plot_clustering(
         df_physical_assigned[df_physical_assigned["arm"] != "noise"]
         .groupby("arm")
         .size()
-        .reindex(list(ARM_SEEDS.keys()), fill_value=0)
+        .reindex(list(ARM_INIT_SEEDS.keys()), fill_value=0)
     )
     colors = [ARM_COLORS[k] for k in arm_counts.index]
     full_labels = [_full_name(k) for k in arm_counts.index]
@@ -232,13 +232,13 @@ def plot_arm_comparison(
 
     Args:
         results_df: DataFrame with columns [arm, a0, a0_err, pitch_deg, pitch_err_deg].
-            'arm' values are short ARM_SEEDS keys (I, II, Local, III, IV).
+            'arm' values are short ARM_INIT_SEEDS keys (I, II, Local, III, IV).
         output_dir: Directory where the PNG is saved.
 
     Returns:
         Path to the saved PNG.
     """
-    arm_order = list(ARM_SEEDS.keys())
+    arm_order = list(ARM_INIT_SEEDS.keys())
     full_names = [_full_name(k) for k in arm_order]
     colors = [ARM_COLORS[k] for k in arm_order]
 
@@ -363,17 +363,19 @@ def plot_arm_comparison(
 # ─── Figure 4: Galactic plane map ────────────────────────────────────────────
 
 # ── Bar parameters (tunable) ──────────────────────────────────────────────────
-BAR_SEMI_MAJOR_KPC = 5.0   # kpc — semi-major axis of the bar ellipse
-BAR_SEMI_MINOR_KPC = 1.5   # kpc — semi-minor axis of the bar ellipse
-BAR_ANGLE_DEG = 30.0       # degrees — inclination of bar major axis from Sun-GC (x_GC) direction
+BAR_SEMI_MAJOR_KPC = 5.0  # kpc — semi-major axis of the bar ellipse
+BAR_SEMI_MINOR_KPC = 1.5  # kpc — semi-minor axis of the bar ellipse
+BAR_ANGLE_DEG = (
+    30.0  # degrees — inclination of bar major axis from Sun-GC (x_GC) direction
+)
 
 # ── Arm extent parameters (tunable) ──────────────────────────────────────────
-ARM_R_INNER_KPC = 4.0      # kpc — inner R cutoff for plotted arm curves
-ARM_R_OUTER_LIMITED_KPC = 13.5   # kpc — outer R cutoff for limited view
-ARM_R_OUTER_FULL_KPC = 22.0      # kpc — outer R cutoff for full Galaxy view
-ARM_PHI_MIN_LIMITED = -1.5       # radians — phi range for limited view
+ARM_R_INNER_KPC = 4.0  # kpc — inner R cutoff for plotted arm curves
+ARM_R_OUTER_LIMITED_KPC = 13.5  # kpc — outer R cutoff for limited view
+ARM_R_OUTER_FULL_KPC = 22.0  # kpc — outer R cutoff for full Galaxy view
+ARM_PHI_MIN_LIMITED = -1.5  # radians — phi range for limited view
 ARM_PHI_MAX_LIMITED = 1.5
-ARM_PHI_MIN_FULL = -7.0          # radians — phi range for full Galaxy view
+ARM_PHI_MIN_FULL = -7.0  # radians — phi range for full Galaxy view
 ARM_PHI_MAX_FULL = 2.0
 
 
@@ -515,7 +517,9 @@ def _draw_arm_curves(
 
     def _build_mask(r_arm, x_arm, y_arm):
         r_mask = (r_arm >= r_inner) & (r_arm <= r_outer)
-        bar_mask = _arm_outside_bar(x_arm, y_arm, bar_semi_major, bar_semi_minor, bar_angle_deg)
+        bar_mask = _arm_outside_bar(
+            x_arm, y_arm, bar_semi_major, bar_semi_minor, bar_angle_deg
+        )
         return _outer_segment_mask(r_mask & bar_mask)
 
     # ── Fitted arms (solid) ───────────────────────────────────────────────────
@@ -530,7 +534,13 @@ def _draw_arm_curves(
         y_plot = np.ma.masked_where(~combined, y_arm)
         x_plot = np.ma.masked_where(~combined, x_arm)
         label = f"{full_name.split('-')[0]}  i={row['pitch_deg']:.2f}°"
-        ax.plot(y_plot, x_plot, lw=lw_fitted, color=ARM_COLORS.get(short_name, "k"), label=label)
+        ax.plot(
+            y_plot,
+            x_plot,
+            lw=lw_fitted,
+            color=ARM_COLORS.get(short_name, "k"),
+            label=label,
+        )
 
     if not draw_reference:
         return
@@ -550,7 +560,8 @@ def _draw_arm_curves(
             # Arm was not fitted — draw solid using reference params
             full_label = f"{full_name.split('-')[0]}  i={ref['i_deg']:.2f}° (ref)"
             ax.plot(
-                y_plot, x_plot,
+                y_plot,
+                x_plot,
                 lw=lw_fitted,
                 color=ARM_COLORS[short_name],
                 label=full_label,
@@ -558,8 +569,10 @@ def _draw_arm_curves(
         else:
             # Arm was fitted — draw reference as dashed overlay
             ax.plot(
-                y_plot, x_plot,
-                lw=lw_ref, ls="--",
+                y_plot,
+                x_plot,
+                lw=lw_ref,
+                ls="--",
                 color=ARM_COLORS[short_name],
                 alpha=0.45,
             )
@@ -739,6 +752,7 @@ def plot_galactic_map_full(
     ax.text(offset, offset, "Q2", fontsize=11, ha="right", va="top", color="gray")
     ax.text(-offset, offset, "Q3", fontsize=11, ha="left", va="top", color="gray")
     ax.text(-offset, -offset, "Q4", fontsize=11, ha="left", va="bottom", color="gray")
+    ax.axhline(np.nan, ls="--", color="gray", lw=1.2, label="Reference (dashed)")
 
     ax.set_xlim(-25, 25)
     ax.set_ylim(-25, 25)

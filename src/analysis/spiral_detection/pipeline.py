@@ -17,19 +17,22 @@ from config import (
     R_RANGE,
     VR_RANGE,
     DM11_THRESHOLD,
-    ARM_SEEDS,
-    MINIMAL_COUNT_TRACERS,
-    DISTANCE_TRACERS_MAX,
-    THETA_TRACERS_WIDTH,
+    ARM_INIT_SEEDS,
+    SEED_K_SCAN_DEG,
+    SEED_K_SCAN_STEPS,
+    SEED_DR_Q,
+    SEED_MIN_ARM_TRACERS,
 )
 from extrema import process_extrema
 from clustering import assign_arms, fit_clustered_arms
-from fitting import fit_all_arms
+from fitting import fit_all_arms, estimate_params_quality
+from seeds import estimate_seeds
 from plots import save_all_debug_plots
 
 # default data path (relative to project root)
 DEFAULT_CSV = (
     "research/dev/Spiral/data/raw/res_ind_R0.5_2order_gaiadr3_Mabs_4_R8.15.csv"
+    # "data/res_bin_2order_mock_catalog_Mabs_4.csv"
 )
 
 
@@ -85,30 +88,25 @@ def run(
     print("Assigning arms (clustering)...")
     df_physical_assigned = assign_arms(df_physical)
     cluster_params = fit_clustered_arms(df_physical_assigned)
-    print("  Cluster OLS results:")
-    print(cluster_params.to_string(index=False))
-
-    # update ARM_SEEDS with cluster results for full fitting
-    arm_seeds_updated = ARM_SEEDS.copy()
-    for _, row in cluster_params.iterrows():
-        arm_seeds_updated[row["RESFILE"]] = (row["R1"], row["i_deg"])
+    print("  Cluster OLS results (diagnostic only, not used as fitting seeds):")
+    for arm in sorted(cluster_params):
+        a0, i_deg = cluster_params[arm]
+        print(f"    {arm}: a0={a0:.4f} kpc, i={i_deg:.2f} deg")
+    print(f"  cluster_params quality: {estimate_params_quality(cluster_params)}")
 
     print("Fitting arms with sigma-clipping OLS (full tracer set)...")
-    # prepare phi and R from the kinematically-filtered full dataset
-    mask_kin = (
-        (df["eM11"] > 0)
-        & (np.abs(df["M11"] / df["eM11"]) < DM11_THRESHOLD)
-        # & (df["Count"] > MINIMAL_COUNT_TRACERS)
-        & (df["X"] ** 2 + df["Y"] ** 2 < DISTANCE_TRACERS_MAX**2)
-        & ((df["Theta"] - 180).abs() < THETA_TRACERS_WIDTH)
-    )
+    # kinematic filter only — match the paper's tracer selection
+    # ! no heliocentric distance or theta-width cuts, which would discard ~85% of valid tracers
+    mask_kin = (df["eM11"] != 0) & (np.abs(df["M11"] / df["eM11"]) < DM11_THRESHOLD)
     df_tracers = df[mask_kin].copy()
     df_tracers["phi"] = np.deg2rad(180.0 - df_tracers["Theta"])
 
     phi = df_tracers["phi"].values
     r = df_tracers["R"].values
 
-    arm_results = fit_all_arms(phi, r, arm_seeds=arm_seeds_updated)
+    # print(f"  ARM_INIT_SEEDS quality: {estimate_params_quality(ARM_INIT_SEEDS)}")
+    arm_results, arm_fitted_seeds = fit_all_arms(phi, r, arm_seeds=cluster_params)
+    print(f"  arm_results quality: {estimate_params_quality(arm_fitted_seeds)}")
 
     results_df = pd.DataFrame(arm_results)
     print("\nFitted spiral parameters:")

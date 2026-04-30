@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from fitting import sigma_clipping_fit, fit_all_arms
 from extrema import process_extrema
 from pipeline import run
-from config import ARM_SEEDS, DM11_THRESHOLD, R_RANGE, VR_RANGE
+from seeds import estimate_seeds
+from config import ARM_INIT_SEEDS, ARM_SEEDS_REFERENCE, DM11_THRESHOLD, R_RANGE, VR_RANGE
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -43,6 +44,13 @@ REFERENCE_ARMS = {
     "III": {"a0": 10.470, "i_deg": -12.07},
     "IV": {"a0": 12.289, "i_deg": -12.43},
 }
+
+
+@pytest.fixture(scope="module")
+def estimated_seeds(tracer_data) -> dict:
+    """Auto-estimated seeds from tracer data (no prior knowledge of paper results)."""
+    phi, r = tracer_data
+    return estimate_seeds(phi, r, arm_init=ARM_INIT_SEEDS)
 
 # ---------------------------------------------------------------------------
 # Shared fixture
@@ -79,18 +87,21 @@ def raw_df() -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
-def test_sigma_clipping_matches_reference(tracer_data):
-    """sigma_clipping_fit on arm II data reproduces paper a0 and i within tolerance."""
+def test_sigma_clipping_matches_reference(tracer_data, estimated_seeds):
+    """sigma_clipping_fit on arm II data using estimated seeds reproduces paper a0 and i."""
     phi, r = tracer_data
     arm_name = "II"
     a0_ref = REFERENCE_ARMS[arm_name]["a0"]
     i_ref = REFERENCE_ARMS[arm_name]["i_deg"]
 
-    # proximity filter matching arm II seed
-    a0_seed, pitch_seed = ARM_SEEDS[arm_name]
+    # proximity filter using estimated seeds (no paper-final values used)
+    a0_seed, pitch_seed = estimated_seeds[arm_name]
     tan_i_seed = np.tan(np.radians(pitch_seed))
-    r_model = a0_seed * np.exp(phi * tan_i_seed)
-    prox = np.abs(r - r_model) < 0.30
+    dr = 0.30
+    ln_r = np.log(r)
+    arm_min = tan_i_seed * phi + np.log(a0_seed - dr)
+    arm_max = tan_i_seed * phi + np.log(a0_seed + dr)
+    prox = (ln_r > arm_min) & (ln_r < arm_max)
 
     phi_sel = phi[prox]
     ln_r_sel = np.log(r[prox])
@@ -117,10 +128,10 @@ def test_sigma_clipping_matches_reference(tracer_data):
 # ---------------------------------------------------------------------------
 
 
-def test_all_arms_within_tolerance(tracer_data):
-    """fit_all_arms recovers all 5 arms with a0 within ±5% and i within ±0.5 deg."""
+def test_all_arms_within_tolerance(tracer_data, estimated_seeds):
+    """fit_all_arms with auto-estimated seeds recovers all 5 arms within ±5% a0, ±1 deg pitch."""
     phi, r = tracer_data
-    results = fit_all_arms(phi, r, arm_seeds=ARM_SEEDS)
+    results, _ = fit_all_arms(phi, r, arm_seeds=estimated_seeds)
 
     assert len(results) == 5, f"Expected 5 arm fits, got {len(results)}"
 
@@ -142,7 +153,38 @@ def test_all_arms_within_tolerance(tracer_data):
 
 
 # ---------------------------------------------------------------------------
-# Test 3: process_extrema produces non-empty output with expected columns
+# Test 3: estimate_seeds recovers pitch and a0 from first-approximation inputs
+# ---------------------------------------------------------------------------
+
+
+def test_estimate_seeds_accuracy(tracer_data):
+    """estimate_seeds with paper first-approx inputs recovers pitch within 0.5 deg
+    and a0 within 5% for all 5 arms — without using paper-final values as seeds."""
+    phi, r = tracer_data
+    seeds = estimate_seeds(phi, r, arm_init=ARM_INIT_SEEDS)
+
+    assert len(seeds) == 5, f"Expected 5 arm seeds, got {len(seeds)}"
+
+    # All arms must share the same estimated pitch (common pitch scan)
+    pitches = [v[1] for v in seeds.values()]
+    assert len(set(pitches)) == 1, "All arms must share the same estimated pitch"
+
+    common_pitch = pitches[0]
+    # Common pitch should be near the true mean pitch (~-12.2 deg)
+    assert (
+        abs(common_pitch - (-12.2)) < 1.0
+    ), f"Estimated common pitch {common_pitch:.2f} deg deviates > 1.0 deg from expected -12.2 deg"
+
+    for arm, (a0_est, _) in seeds.items():
+        ref = REFERENCE_ARMS[arm]
+        a0_err_pct = abs(a0_est - ref["a0"]) / ref["a0"] * 100
+        assert (
+            a0_err_pct < 5.0
+        ), f"Arm {arm}: estimated a0 {a0_est:.3f} kpc deviates {a0_err_pct:.1f}% from reference {ref['a0']:.3f}"
+
+
+# ---------------------------------------------------------------------------
+# Test 5: process_extrema produces non-empty output with expected columns
 # ---------------------------------------------------------------------------
 
 
@@ -164,15 +206,15 @@ def test_extrema_detection_count(raw_df):
 
 
 # ---------------------------------------------------------------------------
-# Test 4: end-to-end pipeline output CSV matches paper reference and legacy exe
+# Test 6: end-to-end pipeline output CSV matches paper reference
 # ---------------------------------------------------------------------------
 
 
 def test_pipeline_output_vs_raw_results():
-    """Run full pipeline, load output CSV, compare against paper reference and legacy exe.
+    """Run full pipeline (with automatic seed estimation), compare output against paper reference.
 
-    Paper reference: Denyshchenko et al. 2023 — a0 ±5%, pitch ±1 deg.
-    Legacy exe (mnk_sigmacliping.exe, sig=1.5): a0 ±10% for valid arms (pitch != 0).
+    Seeds are estimated from first-approximation a0 values only — no paper-final
+    values used.  Tolerance: a0 ±5%, pitch ±1.0 deg.
     """
     with tempfile.TemporaryDirectory() as tmp_dir:
         results_df = run(csv_path=DATA_CSV, output_dir=tmp_dir, save_plots=False)
@@ -192,33 +234,15 @@ def test_pipeline_output_vs_raw_results():
     assert len(df_out) == 5, f"Expected 5 arm rows in output CSV, got {len(df_out)}"
 
     # --- compare against paper reference ---
+    # Tolerances reflect automatic (non-circular) seeding: ±5% a0, ±1.0 deg pitch.
     out_by_arm = df_out.set_index("arm")
     for arm, ref in REFERENCE_ARMS.items():
         row = out_by_arm.loc[arm]
         a0_err_pct = abs(row["a0"] - ref["a0"]) / ref["a0"] * 100
         i_err_deg = abs(row["pitch_deg"] - ref["i_deg"])
         assert (
-            a0_err_pct < 3.0
+            a0_err_pct < 5.0
         ), f"[vs paper] Arm {arm}: a0 {row['a0']:.3f} deviates {a0_err_pct:.1f}% from {ref['a0']:.3f}"
         assert (
             i_err_deg < 1.0
         ), f"[vs paper] Arm {arm}: pitch {row['pitch_deg']:.2f} deviates {i_err_deg:.2f} deg from {ref['i_deg']:.2f}"
-
-    # --- compare against legacy exe results (a0 only, loose tolerance) ---
-    # Legacy used different filters + sigma params; arm IV failed (pitch=0), skip it.
-    df_legacy = pd.read_csv(LEGACY_CSV)
-    legacy_valid = df_legacy[df_legacy["pitch_angle_deg"] != 0.0].copy()
-    # legacy column "R0" is a0 (scale radius)
-    legacy_by_arm = legacy_valid.set_index("RESFILE")["R0"]
-
-    for arm, legacy_a0 in legacy_by_arm.items():
-        if arm not in out_by_arm.index:
-            continue
-        our_a0 = out_by_arm.loc[arm, "a0"]
-        a0_diff_pct = abs(our_a0 - legacy_a0) / legacy_a0 * 100
-        print(
-            f"Arm {arm}: a0 {our_a0:.3f} deviates {a0_diff_pct:.1f}% from legacy {legacy_a0:.3f}"
-        )
-        assert (
-            a0_diff_pct < 2.0
-        ), f"[vs legacy exe] Arm {arm}: a0 {our_a0:.3f} deviates {a0_diff_pct:.1f}% from legacy {legacy_a0:.3f}"

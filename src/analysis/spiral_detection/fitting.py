@@ -10,7 +10,14 @@ from typing import Tuple
 import numpy as np
 from scipy import stats
 
-from config import ARM_SEEDS, FIT_N_SIGMA, FIT_MAX_ITER, FIT_DR_THRESHOLD, FIT_N_REFINE
+from config import (
+    ARM_INIT_SEEDS,
+    FIT_N_SIGMA,
+    FIT_MAX_ITER,
+    FIT_DR_THRESHOLD,
+    FIT_N_REFINE,
+    ARM_SEEDS_REFERENCE,
+)
 
 
 def linear_fit_lnR_phi(
@@ -32,12 +39,12 @@ def linear_fit_lnR_phi(
 
     slope, intercept, _, _, _ = stats.linregress(phi, ln_r)
     residuals = ln_r - (slope * phi + intercept)
-    rms = float(np.sqrt(np.mean(residuals ** 2)))
+    rms = float(np.sqrt(np.mean(residuals**2)))
 
     x_mean = phi.mean()
     ss_x = np.sum((phi - x_mean) ** 2)
-    se2 = np.sum(residuals ** 2) / max(n - 2, 1)
-    intercept_err = float(np.sqrt(se2 * (1.0 / n + x_mean ** 2 / ss_x)))
+    se2 = np.sum(residuals**2) / max(n - 2, 1)
+    intercept_err = float(np.sqrt(se2 * (1.0 / n + x_mean**2 / ss_x)))
     slope_err = float(np.sqrt(se2 / ss_x)) if ss_x > 0 else float("nan")
 
     return float(intercept), intercept_err, float(slope), slope_err, rms
@@ -87,23 +94,28 @@ def _proximity_mask(
     pitch_seed_deg: float,
     dr_kpc: float = FIT_DR_THRESHOLD,
 ) -> np.ndarray:
-    """Boolean mask selecting tracers within dr_kpc of the model arm.
+    """Boolean mask selecting tracers within a log-space band around the model arm.
 
-    R_model(phi) = a0_seed * exp(phi * tan(pitch_seed_deg))
+    Matches the reference implementation: the band is defined in (phi, ln_R) space as
+        arm_slope*phi + ln(a0 - dR)  <  ln_R  <  arm_slope*phi + ln(a0 + dR)
+    which at phi=0 gives a symmetric ±dR window in physical R, and scales with arm
+    position at other angles.  This differs from a constant |R - R_model| < dR band.
 
     Args:
         r: Galactocentric radii (kpc).
         phi: Position angles (radians).
         a0_seed: Arm scale radius seed (kpc).
         pitch_seed_deg: Pitch angle seed (degrees).
-        dr_kpc: Proximity threshold (kpc).
+        dr_kpc: Half-width of the band at phi=0 (kpc).
 
     Returns:
-        Boolean array, True where |R - R_model| < dr_kpc.
+        Boolean array, True where the point lies inside the log-space arm band.
     """
     tan_i = np.tan(np.radians(pitch_seed_deg))
-    r_model = a0_seed * np.exp(phi * tan_i)
-    return np.abs(r - r_model) < dr_kpc
+    ln_r = np.log(r)
+    arm_min = tan_i * phi + np.log(a0_seed - dr_kpc)
+    arm_max = tan_i * phi + np.log(a0_seed + dr_kpc)
+    return (ln_r > arm_min) & (ln_r < arm_max)
 
 
 def fit_arm(
@@ -152,7 +164,7 @@ def fit_arm(
     a0_err = float(a0 * ln_a0_err)
     pitch_rad = float(np.arctan(tan_i))
     pitch_deg = float(np.degrees(pitch_rad))
-    pitch_err_deg = float(np.degrees(tan_i_err / (1.0 + tan_i ** 2)))
+    pitch_err_deg = float(np.degrees(tan_i_err / (1.0 + tan_i**2)))
 
     return {
         "arm": arm_name,
@@ -170,9 +182,9 @@ def fit_arm(
 def fit_all_arms(
     phi: np.ndarray,
     r: np.ndarray,
-    arm_seeds: dict = ARM_SEEDS,
+    arm_seeds: dict = ARM_INIT_SEEDS,
     n_refine: int = FIT_N_REFINE,
-) -> list[dict]:
+) -> tuple[list[dict], dict[str, tuple[float, float]]]:
     """Fit all spiral arms with iterative refinement.
 
     Each arm uses its seed for the first proximity pass, then fitted parameters
@@ -185,7 +197,8 @@ def fit_all_arms(
         n_refine: Number of refinement iterations.
 
     Returns:
-        List of result dicts (one per arm that converged).
+        ``(per_arm_fit_dicts, fitted_seeds)`` where ``fitted_seeds`` is
+        ``{arm: (a0_kpc, pitch_deg)}`` matching ``ARM_SEEDS_REFERENCE`` layout.
     """
     # initial fit pass
     results: list[dict] = []
@@ -210,4 +223,26 @@ def fit_all_arms(
             refined.append(new_res if new_res is not None else res)
         results = refined
 
-    return results
+    fitted_seeds = {r["arm"]: (r["a0"], r["pitch_deg"]) for r in results}
+    return results, fitted_seeds
+
+
+def estimate_params_quality(
+    seeds: dict[str, tuple[float, float]],
+) -> dict[str, dict[str, float]]:
+    """Percent errors vs ``ARM_SEEDS_REFERENCE`` for each ``(a0_kpc, i_deg)`` entry."""
+    metrics: dict[str, dict[str, float]] = {}
+    for arm_name, (a0, i_deg) in seeds.items():
+        if arm_name not in ARM_SEEDS_REFERENCE:
+            continue
+        ref_a0, ref_i = ARM_SEEDS_REFERENCE[arm_name]
+        a0_err_pct = round(100.0 * abs(a0 - ref_a0) / abs(ref_a0), 2)
+        denom_i = abs(ref_i) if ref_i != 0 else 1.0
+        i_err_pct = round(100.0 * abs(i_deg - ref_i) / denom_i, 2)
+        metrics[arm_name] = {
+            "a0_err_pct": a0_err_pct,
+            "i_err_pct": i_err_pct,
+        }
+    # sort by arm name
+    metrics = dict(sorted(metrics.items(), key=lambda item: item[0]))
+    return metrics
