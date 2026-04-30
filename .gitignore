@@ -211,3 +211,5 @@ data/
 
 # other files
 research/dev/Spiral/
+research/analysis/pitch_scan/plots
+*.zip
