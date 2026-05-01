@@ -370,13 +370,19 @@ BAR_ANGLE_DEG = (
 )
 
 # ── Arm extent parameters (tunable) ──────────────────────────────────────────
-ARM_R_INNER_KPC = 4.0  # kpc — inner R cutoff for plotted arm curves
-ARM_R_OUTER_LIMITED_KPC = 13.5  # kpc — outer R cutoff for limited view
-ARM_R_OUTER_FULL_KPC = 22.0  # kpc — outer R cutoff for full Galaxy view
+ARM_R_INNER_KPC = 0.0  # kpc — inner arm edge is set by the bar mask
+ARM_R_OUTER_LIMITED_KPC = 22.0  # kpc — let reference-style arcs enter the viewport
+ARM_R_OUTER_FULL_KPC = 25.0  # kpc — outer R cutoff for full Galaxy view
 ARM_PHI_MIN_LIMITED = -1.5  # radians — phi range for limited view
-ARM_PHI_MAX_LIMITED = 1.5
+ARM_PHI_MAX_LIMITED = 6.4
 ARM_PHI_MIN_FULL = -7.0  # radians — phi range for full Galaxy view
-ARM_PHI_MAX_FULL = 2.0
+ARM_PHI_MAX_FULL = 6.4
+
+# The paper-style schematic does not wrap the Local/Orion arm around the
+# Galaxy; it is shown as a short nearby segment.
+ARM_PHI_WINDOWS = {
+    "Local": (-1.5, 0.3),
+}
 
 
 def _proximity_mask_r(
@@ -515,12 +521,17 @@ def _draw_arm_curves(
     """
     fitted_keys = set(results_df["arm"].tolist()) if len(results_df) > 0 else set()
 
-    def _build_mask(r_arm, x_arm, y_arm):
+    def _build_mask(short_name, r_arm, x_arm, y_arm):
         r_mask = (r_arm >= r_inner) & (r_arm <= r_outer)
         bar_mask = _arm_outside_bar(
             x_arm, y_arm, bar_semi_major, bar_semi_minor, bar_angle_deg
         )
-        return _outer_segment_mask(r_mask & bar_mask)
+        if short_name in ARM_PHI_WINDOWS:
+            phi_lo, phi_hi = ARM_PHI_WINDOWS[short_name]
+            phi_mask = (phi_range >= phi_lo) & (phi_range <= phi_hi)
+        else:
+            phi_mask = np.ones_like(phi_range, dtype=bool)
+        return _outer_segment_mask(r_mask & bar_mask & phi_mask)
 
     # ── Fitted arms (solid) ───────────────────────────────────────────────────
     for _, row in results_df.iterrows():
@@ -530,7 +541,7 @@ def _draw_arm_curves(
         r_arm = float(row["a0"]) * np.exp(tan_i * phi_range)
         x_arm = r_arm * np.cos(phi_range)
         y_arm = r_arm * np.sin(phi_range)
-        combined = _build_mask(r_arm, x_arm, y_arm)
+        combined = _build_mask(short_name, r_arm, x_arm, y_arm)
         y_plot = np.ma.masked_where(~combined, y_arm)
         x_plot = np.ma.masked_where(~combined, x_arm)
         label = f"{full_name.split('-')[0]}  i={row['pitch_deg']:.2f}°"
@@ -552,7 +563,7 @@ def _draw_arm_curves(
         r_arm = ref["a0"] * np.exp(tan_i * phi_range)
         x_arm = r_arm * np.cos(phi_range)
         y_arm = r_arm * np.sin(phi_range)
-        combined = _build_mask(r_arm, x_arm, y_arm)
+        combined = _build_mask(short_name, r_arm, x_arm, y_arm)
         y_plot = np.ma.masked_where(~combined, y_arm)
         x_plot = np.ma.masked_where(~combined, x_arm)
 
